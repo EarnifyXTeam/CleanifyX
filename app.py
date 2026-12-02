@@ -6,6 +6,7 @@ from datetime import datetime
 from pathlib import Path
 import platform
 import queue
+import sys
 import threading
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
@@ -109,7 +110,15 @@ DEVELOPER_INFO: dict[str, str] = {
     "support_email": "",
 }
 
-ASSETS_DIR = Path(__file__).resolve().parent / "assets"
+def _get_resource_dir() -> Path:
+    """Return PyInstaller bundle root when frozen, otherwise project root."""
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        return Path(meipass)
+    return Path(__file__).resolve().parent
+
+
+ASSETS_DIR = _get_resource_dir() / "assets"
 LOGO_PNG_PATH = ASSETS_DIR / "cleanifyx_logo.png"
 LOGO_ICO_PATH = ASSETS_DIR / "cleanifyx.ico"
 

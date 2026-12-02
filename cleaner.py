@@ -117,11 +117,18 @@ def relaunch_as_admin(script_path: Path | None = None) -> bool:
     """Prompt UAC to relaunch the app with Administrator privileges."""
     if os.name != "nt":
         return False
-    target_script = str(script_path or (Path(__file__).resolve().parent / "app.py"))
-    params = f'"{target_script}"'
+    if getattr(sys, "frozen", False):
+        exe_path = str(Path(sys.executable).resolve())
+        params = ""
+        work_dir = str(Path(sys.executable).resolve().parent)
+    else:
+        target_script = str(script_path or (Path(__file__).resolve().parent / "app.py"))
+        exe_path = sys.executable
+        params = f'"{target_script}"'
+        work_dir = str(Path(target_script).parent)
     try:
         result = ctypes.windll.shell32.ShellExecuteW(
-            None, "runas", sys.executable, params, str(Path(target_script).parent), 1
+            None, "runas", exe_path, params, work_dir, 1
         )
         return int(result) > 32
     except OSError:
