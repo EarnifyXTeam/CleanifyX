@@ -196,6 +196,7 @@ class TempCleanerApp:
             value="Click 'Scan PC Now' to safely check how much junk space you can free."
         )
         self.status_var = ctk.StringVar(value="Idle — no files are deleted without your confirmation.")
+        self.progress_pct_var = ctk.StringVar(value="0%")
         self.drive_summary_var = ctk.StringVar(value="")
         self.lifetime_var = ctk.StringVar(value=format_size(self.config.lifetime_freed_bytes))
 
@@ -210,6 +211,8 @@ class TempCleanerApp:
         )
         self.lf_preset_var = ctk.StringVar(value="All Large Files (> 50 MB)")
         self.lf_status_var = ctk.StringVar(value="Select a folder and click 'Find Large Files'.")
+        self.lf_pct_var = ctk.StringVar(value="0%")
+        self.update_pct_var = ctk.StringVar(value="")
 
         self.ui_queue: queue.Queue[tuple[str, object]] = queue.Queue()
         self.cancel_event = threading.Event()
@@ -645,11 +648,23 @@ class TempCleanerApp:
         # Progress bar strip at bottom of Hero
         prog_box = ctk.CTkFrame(hero, fg_color="transparent")
         prog_box.grid(row=1, column=0, sticky="ew", padx=22, pady=(0, 14))
+
+        bar_row = ctk.CTkFrame(prog_box, fg_color="transparent")
+        bar_row.pack(fill="x", pady=(0, 4))
         self.progress = ctk.CTkProgressBar(
-            prog_box, height=6, corner_radius=3, progress_color=C_BLUE
+            bar_row, height=10, corner_radius=5, progress_color=C_BLUE
         )
         self.progress.set(0)
-        self.progress.pack(fill="x", pady=(0, 4))
+        self.progress.pack(side="left", fill="x", expand=True, padx=(0, 10))
+        ctk.CTkLabel(
+            bar_row,
+            textvariable=self.progress_pct_var,
+            width=46,
+            anchor="e",
+            font=ctk.CTkFont(family="Segoe UI", size=12, weight="bold"),
+            text_color=C_BLUE_TEXT,
+        ).pack(side="right")
+
         ctk.CTkLabel(
             prog_box,
             textvariable=self.status_var,
@@ -834,6 +849,8 @@ class TempCleanerApp:
         )
         table_card.grid(row=2, column=0, sticky="nsew")
         table_card.grid_rowconfigure(0, weight=1)
+        table_card.grid_rowconfigure(1, weight=0)
+        table_card.grid_rowconfigure(2, weight=0)
         table_card.grid_columnconfigure(0, weight=1)
 
         wrap = tk.Frame(table_card, bd=0, highlightthickness=0)
@@ -861,8 +878,24 @@ class TempCleanerApp:
         self.lf_tree.grid(row=0, column=0, sticky="nsew")
         lf_scroll.grid(row=0, column=1, sticky="ns")
 
+        lf_prog_row = ctk.CTkFrame(table_card, fg_color="transparent")
+        lf_prog_row.grid(row=1, column=0, sticky="ew", padx=12, pady=(0, 6))
+        self.lf_progress = ctk.CTkProgressBar(
+            lf_prog_row, height=8, corner_radius=4, progress_color=C_BLUE
+        )
+        self.lf_progress.set(0)
+        self.lf_progress.pack(side="left", fill="x", expand=True, padx=(0, 10))
+        ctk.CTkLabel(
+            lf_prog_row,
+            textvariable=self.lf_pct_var,
+            width=44,
+            anchor="e",
+            font=ctk.CTkFont(family="Segoe UI", size=11, weight="bold"),
+            text_color=C_BLUE_TEXT,
+        ).pack(side="right")
+
         bottom = ctk.CTkFrame(table_card, fg_color="transparent")
-        bottom.grid(row=1, column=0, sticky="ew", padx=12, pady=(0, 12))
+        bottom.grid(row=2, column=0, sticky="ew", padx=12, pady=(0, 12))
         ctk.CTkLabel(
             bottom,
             textvariable=self.lf_status_var,
@@ -1275,6 +1308,20 @@ class TempCleanerApp:
             command=self._copy_developer_info,
         ).pack(side="right", fill="x", expand=True)
 
+        upd_prog_row = ctk.CTkFrame(links_box, fg_color="transparent")
+        upd_prog_row.pack(fill="x", pady=(8, 0))
+        self.update_progress = ctk.CTkProgressBar(
+            upd_prog_row, height=7, corner_radius=4, progress_color=C_GREEN
+        )
+        self.update_progress.set(0)
+        self.update_progress.pack(side="left", fill="x", expand=True, padx=(0, 8))
+        ctk.CTkLabel(
+            upd_prog_row,
+            textvariable=self.update_pct_var,
+            font=ctk.CTkFont(family="Segoe UI", size=11, weight="bold"),
+            text_color=C_MUTED,
+        ).pack(side="right")
+
         return page
 
     def _select_page(self, page_key: str) -> None:
@@ -1478,10 +1525,12 @@ class TempCleanerApp:
 
         min_age = AGE_OPTIONS.get(self.age_var.get(), 24.0)
         exclusions = list(self.config.exclusions)
+        self.progress.configure(progress_color=C_BLUE)
         self.progress.set(0)
+        self.progress_pct_var.set("0%")
         self.hero_headline_var.set("Scanning Your PC...")
         self.hero_sub_var.set("Checking temporary and cache folders safely without deleting anything.")
-        self.status_var.set(f"Scanning {len(selected)} locations...")
+        self.status_var.set(f"0% done  •  100% left  •  Scanning {len(selected)} locations...")
         self._set_busy(True)
         self._add_log(f"Started scan ({self.age_var.get()}).")
 
@@ -1527,10 +1576,12 @@ class TempCleanerApp:
         self.cancel_event.clear()
         min_age = AGE_OPTIONS.get(self.age_var.get(), 24.0)
         exclusions = list(self.config.exclusions)
+        self.progress.configure(progress_color=C_GREEN)
         self.progress.set(0)
+        self.progress_pct_var.set("0%")
         self.hero_headline_var.set("Cleaning in Progress...")
         self.hero_sub_var.set("Safely removing selected temporary and cache files.")
-        self.status_var.set("Cleaning files...")
+        self.status_var.set(f"0% done  •  100% left  •  Cleaning {total_files:,} files...")
         self._set_busy(True)
         self._add_log(f"Started cleaning {total_files:,} items ({format_size(total_bytes)}).")
 
@@ -1749,13 +1800,18 @@ class TempCleanerApp:
     def _install_update(self, info: UpdateInfo) -> None:
         if hasattr(self, "check_update_btn"):
             self.check_update_btn.configure(state="disabled", text="Updating...")
+        self.update_progress.set(0)
+        self.update_pct_var.set("0% (100% left)")
         self._show_alert(
             f"Downloading CleanifyX v{info.latest_version}...", level="info", chime=False, duration_ms=0
         )
 
         def worker() -> None:
             try:
-                needs_restart, msg = download_and_install_update(info)
+                def on_dl_progress(downloaded: int, total: int) -> None:
+                    self.ui_queue.put(("update_download_progress", (downloaded, total)))
+
+                needs_restart, msg = download_and_install_update(info, progress_cb=on_dl_progress)
                 self.ui_queue.put(("update_install_done", (needs_restart, msg, None)))
             except Exception as exc:  # pragma: no cover - network error path
                 self.ui_queue.put(("update_install_done", (False, "", str(exc))))
@@ -1966,12 +2022,21 @@ class TempCleanerApp:
             return
         min_mb, exts = LARGE_FILE_PRESETS.get(self.lf_preset_var.get(), (50.0, ()))
         self.lf_scan_btn.configure(state="disabled", text="Scanning...")
-        self.lf_status_var.set(f"Scanning {target}...")
+        self.lf_progress.set(0)
+        self.lf_pct_var.set("0%")
+        self.lf_status_var.set(f"0% done  •  100% left  •  Scanning {target}...")
         exclusions = list(self.config.exclusions)
 
         def worker() -> None:
+            def on_lf_progress(done_dirs: int, total_dirs: int, folder_name: str) -> None:
+                self.ui_queue.put(("large_files_progress", (done_dirs, total_dirs, folder_name)))
+
             found = scan_large_files(
-                target, min_size_mb=min_mb, extensions=exts, exclusions=exclusions
+                target,
+                min_size_mb=min_mb,
+                extensions=exts,
+                exclusions=exclusions,
+                progress_cb=on_lf_progress,
             )
             self.ui_queue.put(("large_files_done", found))
 
@@ -2057,8 +2122,14 @@ class TempCleanerApp:
                 if event_type == "scan_progress":
                     completed, total, cat, res = payload  # type: ignore[misc]
                     self.scan_results[cat.id] = res
-                    self.progress.set(completed / max(1, total))
-                    self.status_var.set(f"Scanned {cat.name} ({completed}/{total})")
+                    ratio = completed / max(1, total)
+                    pct = int(round(ratio * 100))
+                    left_pct = max(0, 100 - pct)
+                    self.progress.set(ratio)
+                    self.progress_pct_var.set(f"{pct}%")
+                    self.status_var.set(
+                        f"{pct}% done  •  {left_pct}% left  •  Scanned {cat.name} ({completed}/{total})"
+                    )
                     self._refresh_hero_totals()
                 elif event_type == "scan_done":
                     results, cancelled = payload  # type: ignore[misc]
@@ -2070,8 +2141,10 @@ class TempCleanerApp:
                         self._add_log("Scan cancelled.")
                         self._show_alert("Scan was cancelled.", level="warning")
                     else:
+                        self.progress.set(1.0)
+                        self.progress_pct_var.set("100%")
                         self.status_var.set(
-                            f"Scan complete: {format_size(total_b)} across {total_f:,} files."
+                            f"100% done  •  0% left  •  {format_size(total_b)} across {total_f:,} files ready."
                         )
                         self._add_log(f"Scan complete: {format_size(total_b)} ({total_f:,} files).")
                         if total_f > 0:
@@ -2083,8 +2156,14 @@ class TempCleanerApp:
                             self._show_alert("Scan Complete! Your PC is already clean.", level="success")
                 elif event_type == "clean_progress":
                     done, total, current_name = payload  # type: ignore[misc]
-                    self.progress.set(done / max(1, total))
-                    self.status_var.set(f"Cleaning ({done}/{total}): {current_name}")
+                    ratio = done / max(1, total)
+                    pct = int(round(ratio * 100))
+                    left_pct = max(0, 100 - pct)
+                    self.progress.set(ratio)
+                    self.progress_pct_var.set(f"{pct}%")
+                    self.status_var.set(
+                        f"{pct}% done  •  {left_pct}% left  •  Cleaning ({done:,}/{total:,}): {current_name}"
+                    )
                 elif event_type == "clean_done":
                     clean_res, cancelled = payload  # type: ignore[misc]
                     assert isinstance(clean_res, CleanResult)
@@ -2099,7 +2178,12 @@ class TempCleanerApp:
                         f"{clean_res.deleted_files:,} files & {clean_res.deleted_dirs:,} folders deleted | "
                         f"{clean_res.skipped_files:,} in-use skipped"
                     )
-                    self.status_var.set(("Cancelled. " if cancelled else "Done! ") + summary)
+                    if not cancelled:
+                        self.progress.set(1.0)
+                        self.progress_pct_var.set("100%")
+                    self.status_var.set(
+                        ("Cancelled. " if cancelled else "100% done  •  0% left  •  ") + summary
+                    )
                     self._add_log(("Clean cancelled. " if cancelled else "Clean finished. ") + summary)
 
                     if cancelled:
@@ -2117,11 +2201,35 @@ class TempCleanerApp:
                             f"In-Use / Protected Skipped: {clean_res.skipped_files:,}",
                         )
                         self._start_scan()
+                elif event_type == "large_files_progress":
+                    done_dirs, total_dirs, folder_name = payload  # type: ignore[misc]
+                    ratio = min(0.99, done_dirs / max(1, total_dirs))
+                    pct = int(round(ratio * 100))
+                    left_pct = max(0, 100 - pct)
+                    self.lf_progress.set(ratio)
+                    self.lf_pct_var.set(f"{pct}%")
+                    self.lf_status_var.set(
+                        f"{pct}% done  •  {left_pct}% left  •  Scanning: {folder_name}"
+                    )
                 elif event_type == "large_files_done":
                     found = payload  # type: ignore[assignment]
                     assert isinstance(found, list)
                     self.lf_scan_btn.configure(state="normal", text="Find Large Files")
+                    self.lf_progress.set(1.0)
+                    self.lf_pct_var.set("100%")
                     self._populate_large_files_tree(found)
+                elif event_type == "update_download_progress":
+                    dl_bytes, total_bytes = payload  # type: ignore[misc]
+                    if total_bytes > 0:
+                        ratio = min(1.0, dl_bytes / total_bytes)
+                        pct = int(round(ratio * 100))
+                        left_pct = max(0, 100 - pct)
+                        self.update_progress.set(ratio)
+                        self.update_pct_var.set(
+                            f"{pct}% ({left_pct}% left) • {format_size(dl_bytes)}/{format_size(total_bytes)}"
+                        )
+                    else:
+                        self.update_pct_var.set(f"Downloaded {format_size(dl_bytes)}")
                 elif event_type == "update_check_done":
                     info, silent, err_msg = payload  # type: ignore[misc]
                     if hasattr(self, "check_update_btn"):
@@ -2151,8 +2259,11 @@ class TempCleanerApp:
                     if hasattr(self, "check_update_btn"):
                         self.check_update_btn.configure(state="normal", text="Check for Updates")
                     if err_msg:
+                        self.update_pct_var.set("Failed")
                         self._show_alert(f"Update install failed: {err_msg}", level="error")
                     else:
+                        self.update_progress.set(1.0)
+                        self.update_pct_var.set("100% (0% left)")
                         self._show_alert(msg, level="success")
                         if needs_restart:
                             messagebox.showinfo("Update Installed", msg)

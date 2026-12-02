@@ -227,8 +227,12 @@ class CleanerTests(unittest.TestCase):
             small_exe = root / "tiny.exe"
             small_exe.write_bytes(b"c" * 1024)
 
-            all_big = scan_large_files(root, min_size_mb=1.5)
+            progress_updates: list[tuple[int, int, str]] = []
+            all_big = scan_large_files(
+                root, min_size_mb=1.5, progress_cb=lambda d, t, n: progress_updates.append((d, t, n))
+            )
             self.assertEqual([f.path.name for f in all_big], ["notes.txt", "installer.exe"])
+            self.assertGreaterEqual(len(progress_updates), 1)
 
             only_exe = scan_large_files(root, min_size_mb=1.5, extensions=(".exe",))
             self.assertEqual([f.path.name for f in only_exe], ["installer.exe"])

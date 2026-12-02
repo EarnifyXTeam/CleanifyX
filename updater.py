@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from typing import Callable
 import urllib.error
 import urllib.request
 import zipfile
@@ -122,10 +123,24 @@ def check_for_updates(
     )
 
 
-def _download_file(url: str, dest: Path) -> None:
+def _download_file(
+    url: str,
+    dest: Path,
+    progress_cb: Callable[[int, int], None] | None = None,
+) -> None:
     req = urllib.request.Request(url, headers={"User-Agent": f"CleanifyX/{APP_VERSION}"})
     with urllib.request.urlopen(req, timeout=30) as resp, dest.open("wb") as fh:
-        shutil.copyfileobj(resp, fh)
+        total_header = resp.headers.get("Content-Length") if resp.headers else None
+        total_bytes = int(total_header) if total_header and total_header.isdigit() else 0
+        downloaded = 0
+        while True:
+            chunk = resp.read(32768)
+            if not chunk:
+                break
+            fh.write(chunk)
+            downloaded += len(chunk)
+            if progress_cb:
+                progress_cb(downloaded, total_bytes)
 
 
 def apply_zip_update(zip_path: Path, target_dir: Path) -> int:
@@ -178,6 +193,7 @@ def apply_zip_update(zip_path: Path, target_dir: Path) -> int:
 def download_and_install_update(
     info: UpdateInfo,
     app_dir: Path | None = None,
+    progress_cb: Callable[[int, int], None] | None = None,
 ) -> tuple[bool, str]:
     """Download and apply an available update.
 
@@ -189,7 +205,7 @@ def download_and_install_update(
     if is_frozen and info.exe_url:
         tmp_dir = Path(tempfile.mkdtemp(prefix="cleanifyx_upd_"))
         new_exe = tmp_dir / "CleanifyX_new.exe"
-        _download_file(info.exe_url, new_exe)
+        _download_file(info.exe_url, new_exe, progress_cb=progress_cb)
         current_exe = Path(sys.executable).resolve()
         bat_path = tmp_dir / "swap_update.bat"
         bat_content = (
@@ -211,7 +227,7 @@ def download_and_install_update(
 
     with tempfile.TemporaryDirectory(prefix="cleanifyx_zip_") as tmp_dir:
         zip_path = Path(tmp_dir) / "update.zip"
-        _download_file(info.zip_url, zip_path)
+        _download_file(info.zip_url, zip_path, progress_cb=progress_cb)
         count = apply_zip_update(zip_path, install_dir)
 
     return True, f"Updated {count} files to v{info.latest_version}. Restarting CleanifyX..."

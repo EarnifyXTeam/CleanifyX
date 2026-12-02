@@ -337,6 +337,7 @@ def scan_large_files(
     extensions: tuple[str, ...] = (),
     exclusions: list[str] | None = None,
     limit: int = 100,
+    progress_cb: Callable[[int, int, str], None] | None = None,
     cancel_check: Callable[[], bool] | None = None,
 ) -> list[LargeFileEntry]:
     """Find large files inside root_dir sorted by size descending."""
@@ -352,10 +353,12 @@ def scan_large_files(
     except OSError:
         return []
 
+    processed_dirs = 0
     while stack:
         if cancel_check and cancel_check():
             break
         current = stack.pop()
+        processed_dirs += 1
         if _is_excluded(current, excluded_roots):
             continue
         try:
@@ -387,6 +390,9 @@ def scan_large_files(
                         continue
         except (PermissionError, OSError):
             continue
+        if progress_cb and (processed_dirs % 5 == 0 or not stack):
+            total_known = processed_dirs + len(stack)
+            progress_cb(processed_dirs, max(1, total_known), current.name)
 
     matches.sort(key=lambda item: item.size, reverse=True)
     return matches[:limit]
