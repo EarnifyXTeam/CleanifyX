@@ -19,9 +19,10 @@ except ImportError:  # pragma: no cover - Windows only
 import customtkinter as ctk
 
 try:
-    from PIL import Image
+    from PIL import Image, ImageDraw
 except ImportError:  # pragma: no cover
     Image = None  # type: ignore[assignment]
+    ImageDraw = None  # type: ignore[assignment]
 
 from cleaner import (
     AppConfig,
@@ -56,27 +57,27 @@ from updater import (
     restart_application,
 )
 
-# Adaptive (Light, Dark) color palette
-C_BG = ("#f1f5f9", "#0b1120")
-C_TOPBAR = ("#ffffff", "#111827")
-C_CARD = ("#ffffff", "#151f32")
-C_SUBCARD = ("#f8fafc", "#1e293b")
-C_BORDER = ("#cbd5e1", "#263244")
+# Adaptive (Light, Dark) Cyber-Glass color palette
+C_BG = ("#eef2f9", "#070b14")
+C_TOPBAR = ("#ffffff", "#0c1220")
+C_CARD = ("#ffffff", "#101829")
+C_SUBCARD = ("#f8fafc", "#162136")
+C_BORDER = ("#cbd5e1", "#223049")
 C_TEXT = ("#0f172a", "#f8fafc")
 C_MUTED = ("#475569", "#94a3b8")
-C_BLUE = ("#0284c7", "#0284c7")
+C_BLUE = ("#0284c7", "#0ea5e9")
 C_BLUE_TEXT = ("#0284c7", "#38bdf8")
-C_BLUE_HOVER = ("#0369a1", "#0369a1")
-C_GREEN = ("#059669", "#059669")
-C_GREEN_TEXT = ("#059669", "#10b981")
-C_GREEN_HOVER = ("#047857", "#047857")
+C_BLUE_HOVER = ("#0369a1", "#0284c7")
+C_GREEN = ("#059669", "#10b981")
+C_GREEN_TEXT = ("#059669", "#34d399")
+C_GREEN_HOVER = ("#047857", "#059669")
 C_AMBER = ("#d97706", "#f59e0b")
-C_RED = ("#dc2626", "#dc2626")
-C_RED_HOVER = ("#b91c1c", "#b91c1c")
-C_DISABLED_BTN = ("#e2e8f0", "#1e293b")
+C_RED = ("#dc2626", "#ef4444")
+C_RED_HOVER = ("#b91c1c", "#dc2626")
+C_DISABLED_BTN = ("#e2e8f0", "#1a2438")
 C_DISABLED_TEXT = ("#94a3b8", "#64748b")
-C_TAB_ACTIVE = ("#0284c7", "#0284c7")
-C_TAB_HOVER = ("#e2e8f0", "#1e293b")
+C_TAB_ACTIVE = ("#0284c7", "#0ea5e9")
+C_TAB_HOVER = ("#e2e8f0", "#1a2438")
 
 AGE_OPTIONS: dict[str, float] = {
     "Older than 24 hours (Recommended)": 24.0,
@@ -121,6 +122,8 @@ FRIENDLY_GROUPS: list[dict[str, object]] = [
         "category_ids": ("user_temp", "windows_temp"),
         "default": True,
         "accent": "#38bdf8",
+        "badge": "TMP",
+        "badge_bg": ("#e0f2fe", "#0c2d48"),
     },
     {
         "id": "browser_cache",
@@ -129,6 +132,8 @@ FRIENDLY_GROUPS: list[dict[str, object]] = [
         "category_ids": ("browser_cache",),
         "default": True,
         "accent": "#a78bfa",
+        "badge": "WEB",
+        "badge_bg": ("#ede9fe", "#24194a"),
     },
     {
         "id": "system_cache",
@@ -137,6 +142,8 @@ FRIENDLY_GROUPS: list[dict[str, object]] = [
         "category_ids": ("shader_cache", "wer_dumps", "dev_cache", "thumb_cache", "win_update_cache"),
         "default": True,
         "accent": "#10b981",
+        "badge": "SYS",
+        "badge_bg": ("#d1fae5", "#063b2a"),
     },
     {
         "id": "recycle_bin",
@@ -145,6 +152,8 @@ FRIENDLY_GROUPS: list[dict[str, object]] = [
         "category_ids": ("recycle_bin",),
         "default": False,
         "accent": "#f59e0b",
+        "badge": "BIN",
+        "badge_bg": ("#fef3c7", "#3d2806"),
     },
 ]
 
@@ -166,11 +175,12 @@ class TempCleanerApp:
         ctk.set_default_color_theme("blue")
 
         self.root.title(f"{DEVELOPER_INFO['app_name']} — {DEVELOPER_INFO['company_name']}")
-        self.root.geometry("1020x700")
-        self.root.minsize(900, 620)
+        self.root.geometry("1080x730")
+        self.root.minsize(940, 650)
         self.root.configure(fg_color=C_BG)
         self._logo_top_img: ctk.CTkImage | None = None
         self._logo_hero_img: ctk.CTkImage | None = None
+        self._gauge_ctk_img: ctk.CTkImage | None = None
         self._icon_photo: tk.PhotoImage | None = None
         self._load_brand_images()
         self._apply_window_icon(self.root)
@@ -197,6 +207,8 @@ class TempCleanerApp:
         )
         self.status_var = ctk.StringVar(value="Idle — no files are deleted without your confirmation.")
         self.progress_pct_var = ctk.StringVar(value="0%")
+        self.gauge_value_var = ctk.StringVar(value="0%")
+        self.gauge_caption_var = ctk.StringVar(value="C: USED")
         self.drive_summary_var = ctk.StringVar(value="")
         self.lifetime_var = ctk.StringVar(value=format_size(self.config.lifetime_freed_bytes))
 
@@ -475,11 +487,11 @@ class TempCleanerApp:
         page.grid_rowconfigure(1, weight=1)
         page.grid_columnconfigure(0, weight=1)
 
-        # 1. Hero Card
+        # 1. Cyber-Glass Hero Card (3-Column: Circular Gauge | Status & Drive | Actions)
         hero = ctk.CTkFrame(
             page,
             fg_color=C_CARD,
-            corner_radius=16,
+            corner_radius=18,
             border_width=1,
             border_color=C_BORDER,
         )
@@ -488,12 +500,37 @@ class TempCleanerApp:
 
         hero_body = ctk.CTkFrame(hero, fg_color="transparent")
         hero_body.grid(row=0, column=0, sticky="ew", padx=22, pady=(18, 12))
-        hero_body.grid_columnconfigure(0, weight=3)
-        hero_body.grid_columnconfigure(1, weight=2)
+        hero_body.grid_columnconfigure(0, weight=0)
+        hero_body.grid_columnconfigure(1, weight=3)
+        hero_body.grid_columnconfigure(2, weight=2)
 
-        # Left side of Hero: Headline + Drive Health + Lifetime Stat
+        # Column 0: Circular Ring Gauge
+        gauge_wrap = ctk.CTkFrame(hero_body, fg_color="transparent", width=152, height=152)
+        gauge_wrap.grid(row=0, column=0, sticky="n", padx=(0, 20), pady=(4, 0))
+        gauge_wrap.grid_propagate(False)
+
+        self.gauge_ring_label = ctk.CTkLabel(gauge_wrap, text="")
+        self.gauge_ring_label.place(relx=0.5, rely=0.5, anchor="center")
+
+        gauge_text_box = ctk.CTkFrame(gauge_wrap, fg_color="transparent")
+        gauge_text_box.place(relx=0.5, rely=0.5, anchor="center")
+        self.gauge_val_lbl = ctk.CTkLabel(
+            gauge_text_box,
+            textvariable=self.gauge_value_var,
+            font=ctk.CTkFont(family="Segoe UI", size=18, weight="bold"),
+            text_color=C_TEXT,
+        )
+        self.gauge_val_lbl.pack()
+        ctk.CTkLabel(
+            gauge_text_box,
+            textvariable=self.gauge_caption_var,
+            font=ctk.CTkFont(family="Segoe UI", size=10, weight="bold"),
+            text_color=C_BLUE_TEXT,
+        ).pack()
+
+        # Column 1: Headline + Drive Health + Lifetime Stat
         left = ctk.CTkFrame(hero_body, fg_color="transparent")
-        left.grid(row=0, column=0, sticky="nsew", padx=(0, 18))
+        left.grid(row=0, column=1, sticky="nsew", padx=(0, 18))
 
         ctk.CTkLabel(
             left,
@@ -506,15 +543,15 @@ class TempCleanerApp:
             textvariable=self.hero_sub_var,
             font=ctk.CTkFont(family="Segoe UI", size=12),
             text_color=C_MUTED,
-            wraplength=480,
+            wraplength=420,
             justify="left",
-        ).pack(anchor="w", pady=(4, 14))
+        ).pack(anchor="w", pady=(4, 12))
 
         # C: Drive Bar inside Hero
         drive_box = ctk.CTkFrame(
             left,
             fg_color=C_SUBCARD,
-            corner_radius=10,
+            corner_radius=12,
             border_width=1,
             border_color=C_BORDER,
         )
@@ -534,38 +571,36 @@ class TempCleanerApp:
             text_color=C_MUTED,
         ).pack(side="right")
         self.hero_drive_bar = ctk.CTkProgressBar(drive_box, height=8, corner_radius=4)
-        self.hero_drive_bar.pack(fill="x", padx=12, pady=(0, 8))
+        self.hero_drive_bar.pack(fill="x", padx=12, pady=(0, 10))
 
         # Quick meta row under Drive bar
         meta_row = ctk.CTkFrame(left, fg_color="transparent")
         meta_row.pack(fill="x", pady=(10, 0))
 
+        life_pill = ctk.CTkFrame(
+            meta_row, fg_color=C_SUBCARD, corner_radius=8, border_width=1, border_color=C_BORDER
+        )
+        life_pill.pack(side="left", padx=(0, 10))
         ctk.CTkLabel(
-            meta_row,
-            text="Lifetime Cleaned:",
+            life_pill,
+            text="Freed:",
             font=ctk.CTkFont(family="Segoe UI", size=11),
             text_color=C_MUTED,
-        ).pack(side="left")
+        ).pack(side="left", padx=(8, 4), pady=4)
         ctk.CTkLabel(
-            meta_row,
+            life_pill,
             textvariable=self.lifetime_var,
-            font=ctk.CTkFont(family="Segoe UI", size=12, weight="bold"),
+            font=ctk.CTkFont(family="Segoe UI", size=11, weight="bold"),
             text_color=C_GREEN_TEXT,
-        ).pack(side="left", padx=(6, 16))
+        ).pack(side="left", padx=(0, 8), pady=4)
 
-        ctk.CTkLabel(
-            meta_row,
-            text="Filter:",
-            font=ctk.CTkFont(family="Segoe UI", size=11),
-            text_color=C_MUTED,
-        ).pack(side="left", padx=(0, 6))
         self.age_menu = ctk.CTkOptionMenu(
             meta_row,
             values=list(AGE_OPTIONS.keys()),
             variable=self.age_var,
-            width=245,
-            height=28,
-            corner_radius=7,
+            width=235,
+            height=29,
+            corner_radius=8,
             fg_color=C_SUBCARD,
             button_color=C_BLUE,
             button_hover_color=C_BLUE_HOVER,
@@ -575,15 +610,15 @@ class TempCleanerApp:
         )
         self.age_menu.pack(side="left")
 
-        # Right side of Hero: Big Action Buttons
+        # Column 2: Big Action Panel
         right = ctk.CTkFrame(
             hero_body,
             fg_color=C_SUBCARD,
-            corner_radius=12,
+            corner_radius=14,
             border_width=1,
             border_color=C_BORDER,
         )
-        right.grid(row=0, column=1, sticky="nsew")
+        right.grid(row=0, column=2, sticky="nsew")
 
         self.scan_btn = ctk.CTkButton(
             right,
@@ -684,10 +719,12 @@ class TempCleanerApp:
             r, c = divmod(idx, 2)
             gid = str(grp["id"])
             accent = str(grp["accent"])
+            badge_code = str(grp["badge"])
+            badge_bg = grp["badge_bg"]  # type: ignore[assignment]
             card = ctk.CTkFrame(
                 grid,
                 fg_color=C_CARD,
-                corner_radius=14,
+                corner_radius=16,
                 border_width=1,
                 border_color=C_BORDER,
             )
@@ -698,25 +735,44 @@ class TempCleanerApp:
                 padx=(0 if c == 0 else 7, 7 if c == 0 else 0),
                 pady=(0 if r == 0 else 7, 7 if r == 0 else 0),
             )
-
-            ctk.CTkFrame(card, height=4, fg_color=accent, corner_radius=2).pack(
-                fill="x", padx=16, pady=(12, 8)
-            )
+            card.bind("<Enter>", lambda _e, fr=card, col=accent: fr.configure(border_color=col))
+            card.bind("<Leave>", lambda _e, fr=card: fr.configure(border_color=C_BORDER))
 
             top = ctk.CTkFrame(card, fg_color="transparent")
-            top.pack(fill="x", padx=16)
+            top.pack(fill="x", padx=16, pady=(16, 6))
 
-            ctk.CTkLabel(
+            icon_box = ctk.CTkFrame(
                 top,
+                width=40,
+                height=40,
+                corner_radius=10,
+                fg_color=badge_bg,  # type: ignore[arg-type]
+                border_width=1,
+                border_color=accent,
+            )
+            icon_box.pack(side="left", padx=(0, 12))
+            icon_box.pack_propagate(False)
+            ctk.CTkLabel(
+                icon_box,
+                text=badge_code,
+                font=ctk.CTkFont(family="Segoe UI", size=11, weight="bold"),
+                text_color=accent,
+            ).place(relx=0.5, rely=0.5, anchor="center")
+
+            title_block = ctk.CTkFrame(top, fg_color="transparent")
+            title_block.pack(side="left", fill="x", expand=True)
+            ctk.CTkLabel(
+                title_block,
                 text=str(grp["title"]),
-                font=ctk.CTkFont(family="Segoe UI", size=16, weight="bold"),
+                font=ctk.CTkFont(family="Segoe UI", size=15, weight="bold"),
                 text_color=C_TEXT,
-            ).pack(side="left")
+            ).pack(anchor="w")
 
             ctk.CTkSwitch(
                 top,
                 text="",
                 width=44,
+                progress_color=accent,
                 variable=self.group_vars[gid],
                 command=self._refresh_hero_totals,
             ).pack(side="right")
@@ -726,17 +782,25 @@ class TempCleanerApp:
                 text=str(grp["subtitle"]),
                 font=ctk.CTkFont(family="Segoe UI", size=12),
                 text_color=C_MUTED,
-                wraplength=390,
+                wraplength=410,
                 justify="left",
-            ).pack(anchor="w", padx=16, pady=(6, 12))
+            ).pack(anchor="w", padx=16, pady=(2, 10))
 
-            stat_lbl = ctk.CTkLabel(
+            pill = ctk.CTkFrame(
                 card,
+                fg_color=C_SUBCARD,
+                corner_radius=8,
+                border_width=1,
+                border_color=C_BORDER,
+            )
+            pill.pack(anchor="w", padx=16, pady=(0, 14))
+            stat_lbl = ctk.CTkLabel(
+                pill,
                 text="Not scanned yet",
-                font=ctk.CTkFont(family="Segoe UI", size=14, weight="bold"),
+                font=ctk.CTkFont(family="Segoe UI", size=12, weight="bold"),
                 text_color=C_MUTED,
             )
-            stat_lbl.pack(anchor="w", padx=16, pady=(0, 14))
+            stat_lbl.pack(padx=10, pady=4)
             self.group_stat_labels[gid] = stat_lbl
 
         return page
@@ -1378,6 +1442,14 @@ class TempCleanerApp:
         self.hero_drive_bar.set(min(1.0, max(0.0, ratio)))
         self.hero_drive_bar.configure(progress_color=C_AMBER if ratio > 0.85 else C_BLUE)
         self.drive_summary_var.set(f"{format_size(free)} free of {format_size(total)}")
+        if not self.scan_results and not self.is_busy:
+            pct = int(round(ratio * 100))
+            self._update_gauge(
+                ratio,
+                f"{pct}%",
+                "C: USED",
+                accent="#f59e0b" if ratio > 0.85 else "#38bdf8",
+            )
 
         for child in self.drives_scroll.winfo_children():
             child.destroy()
@@ -1432,6 +1504,49 @@ class TempCleanerApp:
                 selected.extend(self._categories_for_group(gid))
         return selected
 
+    def _update_gauge(
+        self,
+        ratio: float,
+        value_text: str,
+        caption_text: str,
+        accent: str = "#38bdf8",
+    ) -> None:
+        """Render an anti-aliased 2x supersampled circular ring gauge."""
+        self.gauge_value_var.set(value_text)
+        self.gauge_caption_var.set(caption_text)
+        if Image is None or ImageDraw is None or not hasattr(self, "gauge_ring_label"):
+            return
+
+        size = 288  # 2x supersampling -> 144px
+        is_dark = ctk.get_appearance_mode().lower() == "dark"
+        track_color = "#1e293b" if is_dark else "#e2e8f0"
+        inner_fill = "#101829" if is_dark else "#ffffff"
+
+        img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+        draw = ImageDraw.Draw(img)
+        pad = 22
+        bbox = (pad, pad, size - pad, size - pad)
+
+        # Track circle
+        draw.arc(bbox, start=0, end=360, fill=track_color, width=22)
+
+        # Progress arc starting at 12 o'clock (-90 deg)
+        clamped = min(1.0, max(0.0, ratio))
+        if clamped > 0.0:
+            span = clamped * 360.0
+            draw.arc(bbox, start=-90, end=-90 + span, fill=accent, width=22)
+
+        # Subtle inner halo ring
+        halo_pad = 50
+        draw.ellipse(
+            (halo_pad, halo_pad, size - halo_pad, size - halo_pad),
+            fill=inner_fill,
+        )
+
+        smooth = img.resize((144, 144), Image.Resampling.LANCZOS)
+        self._gauge_ctk_img = ctk.CTkImage(light_image=smooth, dark_image=smooth, size=(144, 144))
+        self.gauge_ring_label.configure(image=self._gauge_ctk_img)
+
     def _refresh_hero_totals(self) -> None:
         total_bytes = 0
         total_files = 0
@@ -1469,6 +1584,7 @@ class TempCleanerApp:
                 self.hero_sub_var.set(
                     f"Found {total_files:,} temporary or cache files across your selected categories."
                 )
+                self._update_gauge(1.0, format_size(total_bytes), "JUNK FOUND", accent="#38bdf8")
                 self.clean_btn.configure(
                     text=f"Clean Now ({format_size(total_bytes)})",
                     state="normal",
@@ -1478,6 +1594,7 @@ class TempCleanerApp:
             else:
                 self.hero_headline_var.set("Your PC Looks Clean!")
                 self.hero_sub_var.set("No eligible junk files found in your selected categories.")
+                self._update_gauge(1.0, "100%", "PC CLEAN", accent="#10b981")
                 self.clean_btn.configure(
                     text="Clean Now",
                     state="disabled",
@@ -1528,6 +1645,7 @@ class TempCleanerApp:
         self.progress.configure(progress_color=C_BLUE)
         self.progress.set(0)
         self.progress_pct_var.set("0%")
+        self._update_gauge(0.0, "0%", "SCANNING", accent="#38bdf8")
         self.hero_headline_var.set("Scanning Your PC...")
         self.hero_sub_var.set("Checking temporary and cache folders safely without deleting anything.")
         self.status_var.set(f"0% done  •  100% left  •  Scanning {len(selected)} locations...")
@@ -1579,6 +1697,7 @@ class TempCleanerApp:
         self.progress.configure(progress_color=C_GREEN)
         self.progress.set(0)
         self.progress_pct_var.set("0%")
+        self._update_gauge(0.0, "0%", "CLEANING", accent="#10b981")
         self.hero_headline_var.set("Cleaning in Progress...")
         self.hero_sub_var.set("Safely removing selected temporary and cache files.")
         self.status_var.set(f"0% done  •  100% left  •  Cleaning {total_files:,} files...")
@@ -1754,6 +1873,8 @@ class TempCleanerApp:
         self.config.theme = new_mode
         save_config(self.config)
         self._apply_treeview_theme()
+        self._refresh_drive_status()
+        self._refresh_hero_totals()
 
     def _toggle_autoscan(self) -> None:
         self.config.auto_scan_on_start = bool(self.autoscan_switch_var.get())
@@ -2127,6 +2248,7 @@ class TempCleanerApp:
                     left_pct = max(0, 100 - pct)
                     self.progress.set(ratio)
                     self.progress_pct_var.set(f"{pct}%")
+                    self._update_gauge(ratio, f"{pct}%", "SCANNING", accent="#38bdf8")
                     self.status_var.set(
                         f"{pct}% done  •  {left_pct}% left  •  Scanned {cat.name} ({completed}/{total})"
                     )
@@ -2161,6 +2283,7 @@ class TempCleanerApp:
                     left_pct = max(0, 100 - pct)
                     self.progress.set(ratio)
                     self.progress_pct_var.set(f"{pct}%")
+                    self._update_gauge(ratio, f"{pct}%", "CLEANING", accent="#10b981")
                     self.status_var.set(
                         f"{pct}% done  •  {left_pct}% left  •  Cleaning ({done:,}/{total:,}): {current_name}"
                     )
