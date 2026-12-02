@@ -1323,11 +1323,9 @@ class TempCleanerApp:
         for btn_text, url, fg, hover in (
             ("Join Telegram (@EarnifyXAutomationIN)", DEVELOPER_INFO["channel_url"], C_BLUE, C_BLUE_HOVER),
             ("Join WhatsApp Channel", DEVELOPER_INFO["whatsapp_url"], C_GREEN, C_GREEN_HOVER),
-            ("View Source on GitHub", DEVELOPER_INFO["github_url"], C_SUBCARD, C_TAB_HOVER),
             ("Visit Website", DEVELOPER_INFO["website_url"], C_BLUE, C_BLUE_HOVER),
         ):
             if url:
-                is_neutral = fg == C_SUBCARD
                 ctk.CTkButton(
                     links_box,
                     text=btn_text,
@@ -1335,9 +1333,7 @@ class TempCleanerApp:
                     corner_radius=8,
                     font=ctk.CTkFont(family="Segoe UI", size=12, weight="bold"),
                     fg_color=fg,
-                    text_color=C_TEXT if is_neutral else "#ffffff",
-                    border_width=1 if is_neutral else 0,
-                    border_color=C_BORDER,
+                    text_color="#ffffff",
                     hover_color=hover,
                     command=lambda u=url: webbrowser.open(u),
                 ).pack(fill="x", pady=(0, 7))
