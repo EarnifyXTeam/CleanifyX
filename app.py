@@ -47,6 +47,14 @@ from cleaner import (
     scan_categories,
     scan_large_files,
 )
+from updater import (
+    APP_VERSION,
+    GITHUB_REPO,
+    UpdateInfo,
+    check_for_updates,
+    download_and_install_update,
+    restart_application,
+)
 
 # Adaptive (Light, Dark) color palette
 C_BG = ("#f1f5f9", "#0b1120")
@@ -87,7 +95,7 @@ LARGE_FILE_PRESETS: dict[str, tuple[float, tuple[str, ...]]] = {
 
 DEVELOPER_INFO: dict[str, str] = {
     "app_name": "CleanifyX",
-    "version": "v2.0.0",
+    "version": f"v{APP_VERSION}",
     "developer_name": "Suraj Kumar",
     "role": "Creator & Developer",
     "company_name": "EarnifyX Automation",
@@ -95,6 +103,7 @@ DEVELOPER_INFO: dict[str, str] = {
     "copyright": "© 2026 EarnifyX Automation. All rights reserved.",
     "channel_url": "https://t.me/EarnifyXAutomationIN",
     "whatsapp_url": "https://whatsapp.com/channel/0029VbD422MGOj9lYSbcc72c",
+    "github_url": f"https://github.com/{GITHUB_REPO}",
     "website_url": "",
     "support_email": "",
 }
@@ -192,6 +201,7 @@ class TempCleanerApp:
 
         self.theme_switch_var = ctk.BooleanVar(value=(self.config.theme.lower() == "dark"))
         self.autoscan_switch_var = ctk.BooleanVar(value=self.config.auto_scan_on_start)
+        self.autoupdate_switch_var = ctk.BooleanVar(value=self.config.auto_check_updates)
         self.sound_switch_var = ctk.BooleanVar(value=self.config.alert_sounds)
 
         default_dl = Path.home() / "Downloads"
@@ -218,6 +228,8 @@ class TempCleanerApp:
 
         if self.config.auto_scan_on_start:
             self.root.after(400, self._start_scan)
+        if self.config.auto_check_updates:
+            self.root.after(1600, lambda: self._start_update_check(silent=True))
 
     def _load_brand_images(self) -> None:
         if Image is not None and LOGO_PNG_PATH.exists():
@@ -922,7 +934,16 @@ class TempCleanerApp:
             command=self._toggle_autoscan,
             font=ctk.CTkFont(family="Segoe UI", size=12, weight="bold"),
             text_color=C_TEXT,
-        ).pack(side="left", padx=(0, 20))
+        ).pack(side="left", padx=(0, 16))
+
+        ctk.CTkSwitch(
+            p_inner,
+            text="Auto-Check Updates",
+            variable=self.autoupdate_switch_var,
+            command=self._toggle_autoupdate,
+            font=ctk.CTkFont(family="Segoe UI", size=12, weight="bold"),
+            text_color=C_TEXT,
+        ).pack(side="left", padx=(0, 16))
 
         ctk.CTkSwitch(
             p_inner,
@@ -1205,23 +1226,43 @@ class TempCleanerApp:
         for btn_text, url, fg, hover in (
             ("Join Telegram (@EarnifyXAutomationIN)", DEVELOPER_INFO["channel_url"], C_BLUE, C_BLUE_HOVER),
             ("Join WhatsApp Channel", DEVELOPER_INFO["whatsapp_url"], C_GREEN, C_GREEN_HOVER),
+            ("View Source on GitHub", DEVELOPER_INFO["github_url"], C_SUBCARD, C_TAB_HOVER),
             ("Visit Website", DEVELOPER_INFO["website_url"], C_BLUE, C_BLUE_HOVER),
         ):
             if url:
+                is_neutral = fg == C_SUBCARD
                 ctk.CTkButton(
                     links_box,
                     text=btn_text,
-                    height=34,
+                    height=32,
                     corner_radius=8,
                     font=ctk.CTkFont(family="Segoe UI", size=12, weight="bold"),
                     fg_color=fg,
-                    text_color="#ffffff",
+                    text_color=C_TEXT if is_neutral else "#ffffff",
+                    border_width=1 if is_neutral else 0,
+                    border_color=C_BORDER,
                     hover_color=hover,
                     command=lambda u=url: webbrowser.open(u),
-                ).pack(fill="x", pady=(0, 8))
+                ).pack(fill="x", pady=(0, 7))
+
+        action_btns = ctk.CTkFrame(links_box, fg_color="transparent")
+        action_btns.pack(fill="x")
+
+        self.check_update_btn = ctk.CTkButton(
+            action_btns,
+            text="Check for Updates",
+            height=32,
+            corner_radius=8,
+            font=ctk.CTkFont(family="Segoe UI", size=11, weight="bold"),
+            fg_color=C_BLUE,
+            hover_color=C_BLUE_HOVER,
+            text_color="#ffffff",
+            command=lambda: self._start_update_check(silent=False),
+        )
+        self.check_update_btn.pack(side="left", fill="x", expand=True, padx=(0, 6))
 
         ctk.CTkButton(
-            links_box,
+            action_btns,
             text="Copy Developer Info",
             height=32,
             corner_radius=8,
@@ -1232,7 +1273,7 @@ class TempCleanerApp:
             border_color=C_BORDER,
             text_color=C_TEXT,
             command=self._copy_developer_info,
-        ).pack(fill="x")
+        ).pack(side="right", fill="x", expand=True)
 
         return page
 
@@ -1681,6 +1722,46 @@ class TempCleanerApp:
             chime=self.config.alert_sounds,
         )
 
+    def _toggle_autoupdate(self) -> None:
+        self.config.auto_check_updates = bool(self.autoupdate_switch_var.get())
+        save_config(self.config)
+        self._show_alert(
+            f"Auto-Check Updates {'enabled' if self.config.auto_check_updates else 'disabled'}.",
+            level="info",
+            chime=False,
+        )
+
+    def _start_update_check(self, silent: bool = False) -> None:
+        if hasattr(self, "check_update_btn"):
+            self.check_update_btn.configure(state="disabled", text="Checking...")
+        if not silent:
+            self._show_alert("Checking GitHub for CleanifyX updates...", level="info", chime=False)
+
+        def worker() -> None:
+            try:
+                info = check_for_updates(APP_VERSION, GITHUB_REPO)
+                self.ui_queue.put(("update_check_done", (info, silent, None)))
+            except Exception as exc:  # pragma: no cover - network error path
+                self.ui_queue.put(("update_check_done", (None, silent, str(exc))))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _install_update(self, info: UpdateInfo) -> None:
+        if hasattr(self, "check_update_btn"):
+            self.check_update_btn.configure(state="disabled", text="Updating...")
+        self._show_alert(
+            f"Downloading CleanifyX v{info.latest_version}...", level="info", chime=False, duration_ms=0
+        )
+
+        def worker() -> None:
+            try:
+                needs_restart, msg = download_and_install_update(info)
+                self.ui_queue.put(("update_install_done", (needs_restart, msg, None)))
+            except Exception as exc:  # pragma: no cover - network error path
+                self.ui_queue.put(("update_install_done", (False, "", str(exc))))
+
+        threading.Thread(target=worker, daemon=True).start()
+
     def _on_age_changed(self, value: str) -> None:
         self.config.age_label = value
         save_config(self.config)
@@ -2041,6 +2122,41 @@ class TempCleanerApp:
                     assert isinstance(found, list)
                     self.lf_scan_btn.configure(state="normal", text="Find Large Files")
                     self._populate_large_files_tree(found)
+                elif event_type == "update_check_done":
+                    info, silent, err_msg = payload  # type: ignore[misc]
+                    if hasattr(self, "check_update_btn"):
+                        self.check_update_btn.configure(state="normal", text="Check for Updates")
+                    if err_msg:
+                        if not silent:
+                            self._show_alert(f"Update check failed: {err_msg}", level="warning")
+                    elif info is not None and info.is_update_available:
+                        self._show_alert(
+                            f"New CleanifyX v{info.latest_version} is available!",
+                            level="info",
+                        )
+                        if messagebox.askyesno(
+                            "Update Available",
+                            f"CleanifyX v{info.latest_version} is available (current: v{APP_VERSION}).\n\n"
+                            f"Release Notes:\n{info.release_notes[:350]}\n\n"
+                            "Download and install update now?",
+                        ):
+                            self._install_update(info)
+                    elif not silent:
+                        self._show_alert(
+                            f"CleanifyX v{APP_VERSION} is already up to date!",
+                            level="success",
+                        )
+                elif event_type == "update_install_done":
+                    needs_restart, msg, err_msg = payload  # type: ignore[misc]
+                    if hasattr(self, "check_update_btn"):
+                        self.check_update_btn.configure(state="normal", text="Check for Updates")
+                    if err_msg:
+                        self._show_alert(f"Update install failed: {err_msg}", level="error")
+                    else:
+                        self._show_alert(msg, level="success")
+                        if needs_restart:
+                            messagebox.showinfo("Update Installed", msg)
+                            restart_application(Path(__file__).resolve())
         except queue.Empty:
             pass
         finally:

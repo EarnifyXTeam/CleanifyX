@@ -8,6 +8,15 @@ import tempfile
 import time
 import unittest
 from unittest.mock import patch
+import urllib.error
+import zipfile
+
+from updater import (
+    apply_zip_update,
+    check_for_updates,
+    is_newer_version,
+    parse_version,
+)
 
 from cleaner import (
     AppConfig,
@@ -241,6 +250,44 @@ class CleanerTests(unittest.TestCase):
             text = report_path.read_text(encoding="utf-8")
             self.assertIn("2.00 KB", text)
             self.assertIn("Files: 3", text)
+
+    def test_updater_version_comparison_and_manifest_fallback(self) -> None:
+        self.assertEqual(parse_version("v2.1.3"), (2, 1, 3))
+        self.assertTrue(is_newer_version("v2.1.0", "2.0.0"))
+        self.assertFalse(is_newer_version("2.0.0", "2.0.0"))
+
+        def fake_fetch(url: str) -> dict[str, object]:
+            if "releases/latest" in url:
+                raise urllib.error.HTTPError(url, 404, "Not Found", {}, None)  # type: ignore[arg-type]
+            return {
+                "version": "2.1.0",
+                "notes": "Bug fixes",
+                "release_url": "https://github.com/EarnifyXTeam/CleanifyX",
+                "zip_url": "https://example.com/update.zip",
+            }
+
+        with patch("updater._fetch_json", side_effect=fake_fetch):
+            info = check_for_updates("2.0.0", "EarnifyXTeam/CleanifyX")
+        self.assertTrue(info.is_update_available)
+        self.assertEqual(info.latest_version, "2.1.0")
+        self.assertEqual(info.source, "version_manifest")
+
+    def test_updater_apply_zip_update(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            zip_file = tmp_path / "release.zip"
+            target_dir = tmp_path / "app"
+            target_dir.mkdir()
+
+            with zipfile.ZipFile(zip_file, "w") as zf:
+                zf.writestr("CleanifyX-main/app.py", "print('v2.1.0')\n")
+                zf.writestr("CleanifyX-main/assets/cleanifyx_logo.png", b"png")
+                zf.writestr("CleanifyX-main/.git/HEAD", "ignored")
+
+            updated = apply_zip_update(zip_file, target_dir)
+            self.assertEqual(updated, 2)
+            self.assertEqual((target_dir / "app.py").read_text(encoding="utf-8"), "print('v2.1.0')\n")
+            self.assertFalse((target_dir / ".git").exists())
 
 
 if __name__ == "__main__":

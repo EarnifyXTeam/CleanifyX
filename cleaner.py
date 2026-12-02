@@ -95,6 +95,7 @@ class AppConfig:
     theme: str = "Dark"
     age_label: str = "Older than 24 hours (Recommended)"
     auto_scan_on_start: bool = False
+    auto_check_updates: bool = True
     alert_sounds: bool = True
     lifetime_freed_bytes: int = 0
     exclusions: list[str] = field(default_factory=list)
@@ -270,6 +271,7 @@ def load_config(config_path: Path | None = None) -> AppConfig:
             theme=str(raw.get("theme", "Dark")),
             age_label=str(raw.get("age_label", "Older than 24 hours (Recommended)")),
             auto_scan_on_start=bool(raw.get("auto_scan_on_start", False)),
+            auto_check_updates=bool(raw.get("auto_check_updates", True)),
             alert_sounds=bool(raw.get("alert_sounds", True)),
             lifetime_freed_bytes=max(0, int(raw.get("lifetime_freed_bytes", 0))),
             exclusions=[str(p) for p in raw.get("exclusions", []) if isinstance(p, str)],
